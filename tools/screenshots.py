@@ -42,6 +42,10 @@ def grab(window) -> Image.Image:
     hwnd = user32.GetParent(wintypes.HANDLE(window.winfo_id()))
     rect = wintypes.RECT()
     user32.GetClientRect(wintypes.HANDLE(hwnd), ctypes.byref(rect))
+    if not rect.right:  # minimised: there is nothing to paint until it is restored
+        window.deiconify()
+        settle(window, 1.5)
+        user32.GetClientRect(wintypes.HANDLE(hwnd), ctypes.byref(rect))
     width, height = rect.right, rect.bottom
     screen = user32.GetWindowDC(wintypes.HANDLE(hwnd))
     memory = gdi32.CreateCompatibleDC(wintypes.HANDLE(screen))

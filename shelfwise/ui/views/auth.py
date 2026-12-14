@@ -7,11 +7,53 @@ import pymysql
 
 from ...config import DbConfig
 from ...db import Database
-from ...db.local_server import LocalServer, LocalServerError
+from ...db.local_server import STAGES, LocalServer, LocalServerError
 from ...db.provision import provision
 from ...services import ShelfwiseError
+from ...services.security import MIN_PASSWORD, USERNAME_RE
 from .. import theme, widgets
 from ..credit import credit
+
+SETUP_STEPS = ("Database", "Your account", "Ready")
+
+
+def stepper(master, current: int) -> ctk.CTkFrame:
+    """Numbered dots showing where first-time setup is; `current` counts from 1."""
+    bar = widgets.row(master)
+    for number, name in enumerate(SETUP_STEPS, start=1):
+        if number > 1:
+            ctk.CTkFrame(
+                bar,
+                width=34,
+                height=2,
+                fg_color=theme.ACCENT if number <= current else theme.BORDER,
+            ).pack(side="left", padx=8)
+        reached = number <= current
+        dot = ctk.CTkFrame(
+            bar,
+            width=26,
+            height=26,
+            corner_radius=13,
+            fg_color=theme.ACCENT if reached else theme.SURFACE_2,
+        )
+        dot.pack(side="left")
+        ctk.CTkLabel(
+            dot,
+            text="✓" if number < current else str(number),
+            width=16,
+            height=16,
+            fg_color="transparent",
+            text_color=theme.ON_ACCENT if reached else theme.MUTED,
+            font=theme.font(12, "bold"),
+        ).place(relx=0.5, rely=0.5, anchor="center")
+        widgets.label(
+            bar,
+            name,
+            12,
+            "bold" if number == current else "normal",
+            theme.TEXT if number == current else theme.MUTED,
+        ).pack(side="left", padx=(6, 0))
+    return bar
 
 
 class Split(ctk.CTkFrame):
@@ -19,6 +61,7 @@ class Split(ctk.CTkFrame):
 
     heading = ""
     hint = ""
+    step = 0  # position in first-time setup; 0 hides the indicator
 
     def __init__(self, app):
         super().__init__(app, fg_color="transparent")
@@ -48,11 +91,14 @@ class Split(ctk.CTkFrame):
         right.pack(side="left", fill="both", expand=True)
         self.form = widgets.row(right)
         self.form.place(relx=0.5, rely=0.48, anchor="center")
+        if self.step:
+            stepper(self.form, self.step).pack(anchor="w", pady=(0, 16))
         widgets.label(self.form, self.heading, 26, "bold").pack(anchor="w")
         widgets.label(self.form, self.hint, 13, color=theme.MUTED, wraplength=360).pack(
             anchor="w", pady=(2, 12)
         )
         self.fields: dict[str, ctk.CTkEntry] = {}
+        self.secret_fields: list[ctk.CTkEntry] = []
         self.error = None
 
     def field(self, key: str, text: str, default: str = "", secret: bool = False):
@@ -63,9 +109,29 @@ class Split(ctk.CTkFrame):
         box.pack()
         box.bind("<Return>", lambda _e: self.submit())
         self.fields[key] = box
+        if secret:
+            self.secret_fields.append(box)
         return box
 
     def finish(self, text: str) -> None:
+        if self.secret_fields:
+            shown = ctk.BooleanVar(self, False)
+
+            def toggle() -> None:
+                for box in self.secret_fields:
+                    box.configure(show="" if shown.get() else "●")
+
+            self.reveal = ctk.CTkCheckBox(
+                self.form,
+                text="Show password",
+                variable=shown,
+                command=toggle,
+                checkbox_width=18,
+                checkbox_height=18,
+                font=theme.font(12),
+                text_color=theme.MUTED,
+            )
+            self.reveal.pack(anchor="w", pady=(8, 0))
         self.error = widgets.label(self.form, "", 12, color=theme.BAD, wraplength=360)
         self.error.pack(anchor="w", pady=(8, 0))
         self.action = widgets.button(self.form, text, self.submit, "primary", width=360, height=42)
@@ -124,26 +190,32 @@ class WelcomeScreen(Split):
 
     heading = "Welcome to Shelfwise"
     hint = "Let's get your library ready. You only do this once."
+    step = 1
 
     def __init__(self, app, config: DbConfig):
         super().__init__(app)
         self.config = config
-        for number, text in enumerate(
-            (
-                "Set up the database (automatic)",
-                "Create your own account",
-                "Start adding books and members",
-            ),
-            start=1,
+        for icon, title, detail in (
+            ("⤓", "Everything is set up for you", "No passwords or technical steps"),
+            ("☺", "Then you create your account", "Just a name, username and password"),
+            ("▤", "And start using your library", "Add books, or try it with sample data"),
         ):
-            widgets.label(self.form, f"{number}.   {text}", 14).pack(anchor="w", pady=3)
+            card = widgets.card(self.form)
+            card.pack(fill="x", pady=4)
+            widgets.label(card, icon, 20, color=theme.ACCENT, width=44, anchor="center").pack(
+                side="left", padx=(10, 6), pady=10
+            )
+            words = widgets.row(card)
+            words.pack(side="left", pady=8)
+            widgets.label(words, title, 13, "bold", height=20).pack(anchor="w")
+            widgets.label(words, detail, 11, color=theme.MUTED, height=18).pack(anchor="w")
         widgets.label(
             self.form,
-            "No passwords or technical steps. The first time downloads about 280 MB.",
-            12,
+            "The first time downloads about 280 MB, so stay connected to the internet.",
+            11,
             color=theme.MUTED,
             wraplength=360,
-        ).pack(anchor="w", pady=(10, 0))
+        ).pack(anchor="w", pady=(8, 0))
         self.finish("Get started")
         widgets.button(
             self.form,
@@ -160,6 +232,7 @@ class WelcomeScreen(Split):
 
 
 class SetupScreen(Split):
+    step = 1
     heading = "Connect to MySQL"
     hint = (
         "Used once, to create the database and a limited account for the app. "
@@ -200,6 +273,7 @@ class SetupScreen(Split):
 
 
 class LocalSetupScreen(Split):
+    step = 1
     heading = "Setting up your library"
     hint = (
         "Downloads MySQL Community Server from Oracle (about 280 MB, GPL licence) and runs it "
@@ -211,19 +285,32 @@ class LocalSetupScreen(Split):
         self.server = LocalServer()
         self.config = config
         self.busy = False
-        self.status = ("", 0.0)
+        self.status: tuple[int, float | None, str] = (0, 0.0, "")
+        card = widgets.card(self.form)
+        card.pack(fill="x", pady=(4, 0))
+        self.rows: list[tuple] = []
+        for name in STAGES:
+            line = widgets.row(card)
+            line.pack(fill="x", padx=14, pady=(8 if not self.rows else 2, 2))
+            mark = widgets.label(line, "○", 15, color=theme.MUTED, width=24, anchor="center")
+            mark.pack(side="left")
+            title = widgets.label(line, name, 13, color=theme.MUTED)
+            title.pack(side="left", padx=(8, 0))
+            detail = widgets.label(line, "", 11, color=theme.MUTED, anchor="e")
+            detail.pack(side="right")
+            self.rows.append((mark, title, detail))
+        self.bar = ctk.CTkProgressBar(card, width=330, progress_color=theme.ACCENT)
+        self.bar.set(0)
+        self.bar.pack(padx=14, pady=(8, 12))
         widgets.label(
             self.form,
-            f"It will be stored in {self.server.root}\nand needs about 2 GB of free space.",
-            12,
+            f"Stored in {self.server.root} (about 2 GB of free space needed).",
+            11,
             color=theme.MUTED,
             wraplength=360,
-        ).pack(anchor="w")
-        self.message = widgets.label(self.form, "", 12, wraplength=360)
-        self.message.pack(anchor="w", pady=(14, 2))
-        self.bar = ctk.CTkProgressBar(self.form, width=360, progress_color=theme.ACCENT)
-        self.bar.set(0)
+        ).pack(anchor="w", pady=(8, 0))
         self.finish("Try again")
+        self.action.pack_forget()
         self.back = widgets.button(
             self.form,
             "Back",
@@ -237,22 +324,39 @@ class LocalSetupScreen(Split):
         if self.busy:
             return
         self.busy = True
-        self.action.configure(state="disabled")
+        self.status = (0, 0.0, "")
         self.error.configure(text="")
+        self.action.pack_forget()
         self.back.pack_forget()
-        self.bar.pack(anchor="w", after=self.message)
 
-        def progress(text: str, fraction: float | None) -> None:
-            self.status = (text, fraction)  # read by the UI thread in `_show`
+        def progress(stage: int, fraction: float | None, detail: str) -> None:
+            self.status = (stage, fraction, detail)  # read by the UI thread in `_show`
 
         self.app.background(lambda: self.server.setup(progress), self._finished)
         self._show()
 
+    def mark(self, stage: int, detail: str, failed: bool = False) -> None:
+        """Tick the stages before `stage` and highlight that one."""
+        for number, (mark, title, note) in enumerate(self.rows):
+            if number < stage:
+                symbol, color, extra = "✓", theme.GOOD, ""
+            elif number == stage:
+                symbol, color, extra = ("✕" if failed else "●"), theme.ACCENT, detail
+                color = theme.BAD if failed else color
+            else:
+                symbol, color, extra = "○", theme.MUTED, ""
+            mark.configure(text=symbol, text_color=color)
+            title.configure(
+                text_color=theme.TEXT if number <= stage else theme.MUTED,
+                font=theme.font(13, "bold" if number == stage else "normal"),
+            )
+            note.configure(text=extra)
+
     def _show(self) -> None:
         if not self.busy:
             return
-        text, fraction = self.status
-        self.message.configure(text=text)
+        stage, fraction, detail = self.status
+        self.mark(stage, detail)
         if fraction is not None:
             self.bar.set(fraction)
         else:
@@ -266,9 +370,8 @@ class LocalSetupScreen(Split):
         if error is None:
             self.app.connected(Database(account))
             return
-        self.message.configure(text="")
-        self.bar.pack_forget()
-        self.action.configure(state="normal")
+        self.mark(self.status[0], "", failed=True)
+        self.action.pack(pady=6)
         self.back.pack()
         if isinstance(error, LocalServerError):
             self.fail(str(error))
@@ -306,6 +409,7 @@ class OfflineScreen(Split):
 
 
 class FirstAdminScreen(Split):
+    step = 2
     heading = "Create your account"
     hint = (
         "You are the first user, so this is the administrator account. "
@@ -318,14 +422,36 @@ class FirstAdminScreen(Split):
         self.field("username", "Username")
         self.field("password", "Password (8 characters or more)", secret=True)
         self.field("again", "Repeat password", secret=True)
+        self.checks = widgets.label(self.form, "", 11, color=theme.MUTED, justify="left")
+        self.checks.pack(anchor="w", pady=(8, 0))
+        for box in self.fields.values():
+            box.bind("<KeyRelease>", lambda _e: self.check(), add="+")
         self.sample = ctk.CTkCheckBox(
             self.form,
             text="Fill the library with sample data (to try things out)",
             font=theme.font(12),
             text_color=theme.TEXT,
+            checkbox_width=18,
+            checkbox_height=18,
         )
         self.sample.pack(anchor="w", pady=(10, 0))
         self.finish("Create account")
+        self.reveal.pack_configure(before=self.checks)  # right under the passwords
+        self.check()
+
+    def check(self) -> None:
+        """Show which requirements are met while the person types."""
+        values = self.values()
+        password = values["password"]
+        rules = (
+            (USERNAME_RE.match(values["username"].strip()), "Username: 3 or more, no spaces"),
+            (len(password) >= MIN_PASSWORD, f"Password: {MIN_PASSWORD} or more characters"),
+            (password and password == values["again"], "Both passwords match"),
+        )
+        self.checks.configure(
+            text="\n".join(f"{'✓' if ok else '○'}  {text}" for ok, text in rules),
+            text_color=theme.GOOD if all(ok for ok, _ in rules) else theme.MUTED,
+        )
 
     def send(self, values):
         if values["password"] != values["again"]:
@@ -337,10 +463,70 @@ class FirstAdminScreen(Split):
         if self.sample.get():
             from ...demo import load_sample_data
 
-            self.error.configure(text="Adding sample data…", text_color=theme.pick(theme.MUTED))
+            self.error.configure(
+                text="Adding sample data. This can take a minute…",
+                text_color=theme.pick(theme.MUTED),
+            )
+            self.action.configure(state="disabled")
             self.update_idletasks()
             load_sample_data(services.db, admin)
-        self.app.signed_in(admin)
+        self.app._screen(ReadyScreen(self.app, admin, sample=bool(self.sample.get())))
+
+
+class ReadyScreen(Split):
+    step = 3
+    heading = "You're ready"
+
+    def __init__(self, app, user, sample: bool):
+        self.hint = (
+            "Your library is filled with sample books and members, so you can look around."
+            if sample
+            else "Your library is empty. Where would you like to start?"
+        )
+        super().__init__(app)
+        self.user = user
+        choices = [
+            ("Add your first book", "Type it in, or fill it from the ISBN", self.add_book),
+            ("Import books from a spreadsheet", "A CSV file, checked before saving", self.import_),
+            ("Add a member", "Someone who borrows from you", self.add_member),
+        ]
+        for title, detail, command in choices:
+            choice = ctk.CTkButton(
+                self.form,
+                text=f"{title}\n{detail}",
+                anchor="w",
+                width=360,
+                height=56,
+                corner_radius=12,
+                border_width=1,
+                border_color=theme.BORDER,
+                fg_color=theme.SURFACE,
+                hover_color=theme.ACCENT_SOFT,
+                text_color=theme.TEXT,
+                font=theme.font(12, "bold"),
+                command=command,
+            )
+            choice.pack(pady=4)
+            choice._text_label.configure(justify="left")  # CTkButton has no option for this
+        self.finish("Explore the library" if sample else "Go to the dashboard")
+
+    def submit(self) -> None:
+        self.app.signed_in(self.user)
+
+    def add_book(self) -> None:
+        app = self.app
+        app.signed_in(self.user)
+        app.go("books").edit_book()
+
+    def import_(self) -> None:
+        app = self.app
+        app.signed_in(self.user)
+        app.go("books").import_csv()
+
+    def add_member(self) -> None:
+        app = self.app
+        app.signed_in(self.user)
+        app.go("members").add_member()
 
 
 class NewPasswordScreen(Split):

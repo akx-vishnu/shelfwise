@@ -81,7 +81,7 @@ def test_sets_up_and_runs_a_real_server(tmp_path, monkeypatch):
     binaries = None if REAL == "download" else Path(REAL)
     server = LocalServer(tmp_path / "home" / "my sql", binaries)  # a space in the path
     steps = []
-    account = server.setup(lambda text, _fraction: steps.append(text))
+    account = server.setup(lambda stage, _fraction, _detail: steps.append(stage))
     try:
         assert server.manages(account) and server.running()
         database = Database(account)
@@ -96,7 +96,7 @@ def test_sets_up_and_runs_a_real_server(tmp_path, monkeypatch):
         server.stop_if_unused()
         _wait_until_stopped(server)
     assert not (server.root / "init.sql").exists()
-    assert steps[-1].startswith("Creating the Shelfwise")
+    assert steps[-1] == len(module.STAGES) - 1
 
 
 def _wait_until_stopped(server, seconds=60):

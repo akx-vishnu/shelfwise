@@ -227,6 +227,8 @@ def test_first_run_creates_admin_with_sample_data(ui, app):
     screen.sample.select()
     screen.submit()
     pump(ui)
+    assert _press(ui, "Explore the library")
+    pump(ui)
     assert app.db.scalar("SELECT COUNT(*) FROM books") > 40
     assert app.db.scalar("SELECT COUNT(*) FROM loans") > 300
     assert ui.page_key == "home" and bad(ui) == []
@@ -297,3 +299,41 @@ def test_credit_links_open_the_author_pages(ui, admin, monkeypatch):
     for text in (f"Built by {credit.AUTHOR}", credit.GITHUB_USER):
         assert _press(ui, text)
     assert opened == [credit.WEBSITE, credit.GITHUB]
+
+
+def test_setup_guides_the_first_account(ui, app):
+    ui.show_login()
+    ui.connected(app.db)
+    screen = ui.winfo_children()[-1]
+    assert screen.checks.cget("text").count("✓") == 0
+    for key, value in (
+        ("full_name", "Ada"),
+        ("username", "ada"),
+        ("password", "correct-horse-1"),
+        ("again", "correct-horse-1"),
+    ):
+        screen.fields[key].insert(0, value)
+    screen.check()
+    assert screen.checks.cget("text").count("✓") == 3
+    screen.reveal.toggle()
+    assert screen.fields["password"].cget("show") == ""
+    screen.submit()
+    pump(ui)
+    ready = ui.winfo_children()[-1]
+    ready.add_member()
+    pump(ui)
+    assert ui.page_key == "members" and ui.modals
+    assert bad(ui) == []
+
+
+def test_setup_checklist_marks_progress(ui):
+    from shelfwise.config import DbConfig
+    from shelfwise.ui import theme
+    from shelfwise.ui.views import auth
+
+    screen = auth.LocalSetupScreen(ui, DbConfig())
+    ui._screen(screen)
+    screen.mark(2, "about a minute")
+    assert [mark.cget("text") for mark, _, _ in screen.rows] == ["✓", "✓", "●", "○", "○"]
+    screen.mark(2, "", failed=True)
+    assert screen.rows[2][0].cget("text_color") == theme.BAD

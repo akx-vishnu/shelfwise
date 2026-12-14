@@ -40,14 +40,21 @@ NEEDED_BYTES = 2_000_000_000
 FIRST_PORT = 33306
 VC_RUNTIME_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 
-Progress = Callable[[str, float | None], None]
+STAGES = (
+    "Download MySQL",
+    "Unpack it",
+    "Prepare the database",
+    "Start MySQL",
+    "Create your library",
+)
+Progress = Callable[[int, float | None, str], None]  # stage, fraction done, detail
 
 
 class LocalServerError(Exception):
     """Something the user can read and act on."""
 
 
-def _quiet(_text: str, _fraction: float | None) -> None:
+def _quiet(_stage: int, _fraction: float | None, _detail: str) -> None:
     pass
 
 
@@ -110,14 +117,14 @@ class LocalServer:
             self._check_machine()
             if not self.mysqld.exists():
                 archive = self._download(progress)
-                progress("Unpacking…", None)
+                progress(1, None, "")
                 self._unpack(archive)
                 archive.unlink()
-            progress("Creating the database files (about a minute)…", None)
+            progress(2, None, "about a minute")
             self._initialise()
-        progress("Starting MySQL…", None)
+        progress(3, None, "")
         self.start()
-        progress("Creating the Shelfwise database…", None)
+        progress(4, None, "")
         return provision(self.admin_config(name))
 
     def _check_machine(self) -> None:
@@ -164,8 +171,8 @@ class LocalServer:
             while chunk := response.read(1 << 18):
                 out.write(chunk)
                 done += len(chunk)
-                text = f"Downloading MySQL… {done // 10**6} of {total // 10**6} MB"
-                progress(text, done / total)
+                detail = f"{done // 10**6} of {total // 10**6} MB"
+                progress(0, done / total, detail)
 
     @staticmethod
     def _matches(path: Path) -> bool:

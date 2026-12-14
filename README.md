@@ -5,6 +5,8 @@ circulation, self-queuing reservations, a member kiosk and live insights.
 
 **Built by [Akshaj V Nair](https://akshajvnair.vercel.app)**
 
+Free to use. Not for resale or redistribution.
+
 [![GitHub: akx-vishnu](https://img.shields.io/badge/akx--vishnu-181717?logo=github&logoColor=white)](https://github.com/akx-vishnu)
 
 [![CI](https://github.com/akx-vishnu/shelfwise/actions/workflows/ci.yml/badge.svg)](https://github.com/akx-vishnu/shelfwise/actions/workflows/ci.yml)
@@ -42,18 +44,67 @@ circulation, self-queuing reservations, a member kiosk and live insights.
 | **Insights (dark)** | **Member kiosk** |
 | ![Insights](docs/12-insights-dark.png) | ![Kiosk](docs/15-kiosk-discover.png) |
 
-## Quick start
+## Setup
 
-Shelfwise stores everything in MySQL 8. **You don't need to install it first** on Windows: on the
-first screen press **Get started**. It downloads MySQL Community Server
-from Oracle (about 280 MB, GPL licence), runs it privately on your computer and stops it when you
-close the app. You need about 2 GB of free disk space.
+Windows 10 or 11, about 2 GB of free disk space, and an internet connection the first time.
+**You don't need to install MySQL or choose any database passwords.**
 
-**Windows app:** download the zip from
-[Releases](https://github.com/akx-vishnu/shelfwise/releases/latest), unzip it and run
-`Shelfwise.exe`. The build is not code-signed, so Windows SmartScreen may ask you to confirm.
+### 1. Download and open
 
-**From source** (Python 3.11 or later):
+1. Download the `.zip` from the [latest release](https://github.com/akx-vishnu/shelfwise/releases/latest).
+2. Right-click it and choose **Extract All**.
+3. Open the `Shelfwise` folder and double-click **Shelfwise.exe**. Keep it next to the
+   `_internal` folder.
+
+If Windows says *"Windows protected your PC"*, click **More info**, then **Run anyway**. The app
+is not code-signed.
+
+### 2. Press Get started
+
+![Welcome screen with a Get started button](docs/setup-1-welcome.png)
+
+### 3. Wait for the ticks
+
+Shelfwise downloads MySQL Community Server from Oracle (about 280 MB, GPL licence), runs it
+privately on your computer and creates your library. It stops MySQL when you close the app.
+
+![Setup checklist showing each stage](docs/setup-2-installing.png)
+
+### 4. Create your account
+
+This is the administrator account you will sign in with. To try the app with 56 books, 40
+members and a year of loans, tick **Fill the library with sample data** (takes about a minute).
+
+![Create your account form](docs/setup-3-account.png)
+
+### 5. Start using it
+
+![Ready screen with shortcuts to add books and members](docs/setup-4-ready.png)
+
+### Adding other people
+
+Add members under **Members** and staff under **Settings**. Shelfwise shows a temporary password
+to hand over; they choose their own when they first sign in.
+
+### If you already have a MySQL server
+
+Choose **I already have a MySQL server** on the welcome screen. Enter its address and an
+administrator login (usually `root` and the password chosen when MySQL was installed). Shelfwise
+uses it once to create the database and a limited account for itself.
+
+### Problems
+
+| What you see | What to do |
+|---|---|
+| *Access denied for user 'root'* | That is not the server's password. Press **Back**, then **Get started** to use a private MySQL instead. |
+| *Couldn't download MySQL* | Check your internet connection and press **Try again**. |
+| *Needs the Microsoft Visual C++ Redistributable* | Install it from [Microsoft](https://aka.ms/vs/17/release/vc_redist.x64.exe), then try again. |
+| *Can't reach the database* | Press **Try again**. With your own server, make sure MySQL is running. |
+| Anything else | Look in `%LOCALAPPDATA%\Shelfwise\shelfwise.log`. |
+
+### From source (any platform)
+
+Python 3.11 or later:
 
 ```bash
 git clone https://github.com/akx-vishnu/shelfwise.git
@@ -64,23 +115,15 @@ pip install -r requirements.txt
 python -m shelfwise
 ```
 
-No MySQL and not on Windows? With Docker:
+The automatic MySQL setup is Windows-only. Elsewhere, use your own server, for example with
+Docker:
 
 ```bash
 docker run -d --name shelfwise-mysql -e MYSQL_ROOT_PASSWORD=change-me -p 127.0.0.1:3306:3306 mysql:8.4
 ```
 
-**Already have a MySQL server?** Choose **I already have a MySQL server**, then enter its address and an administrator
-login (usually `root` and the password chosen when MySQL was installed). Shelfwise uses it once to
-create the database and a limited account for itself.
-
-Either way, the next step is **Create your account**. After that, add staff and members from
-inside the app; they sign in with the temporary password it shows you.
-Tick **Fill the library with sample data** to explore with 56 books, 40 members and a year
-of loans (it takes up to a minute).
-
-Sample accounts, all with the password `demo-pass-2026`: `librarian` and `meera` (member).
-Only use sample data for trying things out.
+The sample data also creates the accounts `librarian` and `meera` (a member), with the password
+`demo-pass-2026`. Use sample data only for trying things out.
 
 ## How it is built
 
