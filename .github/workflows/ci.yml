@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-password
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-only-password"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      SHELFWISE_TEST_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y xvfb fonts-dejavu-core
+      - run: pip install -e ".[dev]"
+      - run: ruff check . && ruff format --check .
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" pytest -v -rs
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: python tools/build.py
+      - name: Self-test the executable
+        shell: pwsh
+        run: |
+          $env:SHELFWISE_HOME = "$env:RUNNER_TEMP\home"
+          $p = Start-Process dist\Shelfwise\Shelfwise.exe --self-test -Wait -PassThru
+          Get-Content "$env:SHELFWISE_HOME\shelfwise.log"
+          exit $p.ExitCode
+      - name: Set up a private MySQL from the executable (downloads it from Oracle)
+        shell: pwsh
+        run: |
+          $env:SHELFWISE_HOME = "$env:RUNNER_TEMP\mysql home"
+          $p = Start-Process dist\Shelfwise\Shelfwise.exe "--self-test","--with-mysql" -Wait -PassThru
+          Get-Content "$env:SHELFWISE_HOME\shelfwise.log"
+          Get-Content "$env:SHELFWISE_HOME\mysql\mysql.log" -Tail 20
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shelfwise-windows
+          path: dist/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: shelfwise-windows
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" *.zip --repo "$GITHUB_REPOSITORY"
+          --title "Shelfwise $GITHUB_REF_NAME" --generate-notes

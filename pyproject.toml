@@ -1,0 +1,43 @@
+[project]
+name = "shelfwise"
+version = "1.0.0"
+description = "Library management desktop app: Python, Tkinter and MySQL"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "customtkinter>=5.2",
+    "PyMySQL>=1.1.1",
+    "cryptography>=44",
+    "Pillow>=11.0",
+    "python-dotenv>=1.0",
+    "python-barcode>=0.15",
+    "qrcode>=8.0",
+    "fpdf2>=2.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "pyinstaller>=6.10"]
+
+[project.gui-scripts]
+shelfwise = "shelfwise.__main__:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["shelfwise*"]
+
+[tool.setuptools.package-data]
+shelfwise = ["db/migrations/*.sql", "ui/assets/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
